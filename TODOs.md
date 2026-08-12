@@ -11,9 +11,20 @@ MF:
 Separação de Componentes:
 * estudar GMCA
 * plot wavelet x autovalor
-* estudar wavelet
-* estudar funcinais de minkowski
+* estudar wavelet (x)
+* estudar funcinais de minkowski (x)
 
-* fazer tudo agora com mascara
+* fazer tudo agora com mascara (x)
 
 Utilizar métricas de erro
+
+
+04/08-
+
+Teses - alessandro; eduardo
+
+- tecnicas de separacao de componentes de forma mais geral, classificando em grupos e utilidades; focar nas que já vi (PCA, FASTICA; GMCA).
+
+- plot_nmodes_cl para ceu mascarado (diferentes estatisicas)
+
+- Checar qual instrumento (SKA?)
