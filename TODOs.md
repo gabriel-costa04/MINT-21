@@ -1,5 +1,5 @@
 Separação de Componentes:
-* usar método melhor
+* usar método melhor [x]
 * pensar no melhor jeito para função de trasferência [x]
 
 MF:
@@ -9,22 +9,27 @@ MF:
 28/07 - 
 
 Separação de Componentes:
-* estudar GMCA
+* estudar GMCA [x]
 * plot wavelet x autovalor
-* estudar wavelet (x)
-* estudar funcinais de minkowski (x)
+* estudar wavelet [x]
+* estudar funcinais de minkowski [x]
 
-* fazer tudo agora com mascara (x)
+* fazer tudo agora com mascara [x]
 
 Utilizar métricas de erro
 
 
-04/08-
+04/08 -
 
-Teses - alessandro; eduardo
+Teses - alessandro; eduardo [x]
 
-- tecnicas de separacao de componentes de forma mais geral, classificando em grupos e utilidades; focar nas que já vi (PCA, FASTICA; GMCA).
+- tecnicas de separacao de componentes de forma mais geral, classificando em grupos e utilidades; focar nas que já vi (PCA, FASTICA; GMCA) [x]
+- plot_nmodes_cl para ceu mascarado (diferentes estatisicas) [x]
+- Checar qual instrumento (SKA?) [x]
 
-- plot_nmodes_cl para ceu mascarado (diferentes estatisicas)
+13/08 - 
 
-- Checar qual instrumento (SKA?)
+- Utilizar sempre o FASTICA
+    - Recriar funcao de limpeza para usar o FASTICA
+- plot_nmodes_cl para ceu mascarado e diferentes estatisicas
+- Buscar modelagem do MeerKat
