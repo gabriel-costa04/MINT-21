@@ -29,7 +29,24 @@ Teses - alessandro; eduardo [x]
 
 13/08 - 
 
-- Utilizar sempre o FASTICA
-    - Recriar funcao de limpeza para usar o FASTICA
-- plot_nmodes_cl para ceu mascarado e diferentes estatisicas
-- Buscar modelagem do MeerKat
+- Utilizar sempre o FASTICA [x]
+    - Recriar funcao de limpeza para usar o FASTICA [x]
+- plot_nmodes_cl para ceu mascarado e diferentes estatisicas [x]
+- Buscar modelagem do MeerKat [x]
+
+18/08 -
+
+- Função de transferência (variando muito de realização para realização)
+    - Checar com mais realizações
+    - Comparar com a função de transferência do PCA [x]
+    - Deixar mais eficiente para a RAM
+
+- Diferença relativa entre os mapas recuperados + FT
+
+- Região do céu (mascara) do MeerKat
+
+- Novas contaminações (quais contaminações são mais importantes para o MeerKat)
+
+- Feixe do MeerKat
+
+- (Checar nivel de ruido do MeerKat)

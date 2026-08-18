@@ -73,7 +73,7 @@ def smooth_channels(cube_map, fwhm=np.radians(40.0 / 60.0)):
     return np.array(map_out)
 
 def carregar_dados():
-    seeds = np.random.randint(0, 10000, size=20) # [7270,  860, 5390, 5191, 5734, 6265,  466, 4426, 5578, 8322, 1685, 769, 6949, 2433, 5311, 5051, 6420, 1184, 4555, 3385]
+    seeds = [7270,  860, 5390, 5191, 5734, 6265,  466, 4426, 5578, 8322, 1685, 769, 6949, 2433, 5311, 5051, 6420, 1184, 4555, 3385] # np.random.randint(0, 10000, size=20, seed=42)
     cube_delta_hi_seed = {}
     for seed in seeds:
         cube_delta_hi_seed[seed] =  smooth_channels(carregar_healpix_hdf5(path + "seeds/" + f"cube_delta_hi_{seed}.h5"))
@@ -115,13 +115,13 @@ def create_synchrotron_threshold_mask(synchrotron_map, percentile=60):
     threshold = np.percentile(synchrotron_map, percentile)
 
     # 1.0 para pixels frios, 0.0 para pixels que passa do limite
-    mask = np.ones_like(synchrotron_map)
-    mask[synchrotron_map > threshold] = 0.0
+    mask = np.ones_like(synchrotron_map[-1])
+    mask[synchrotron_map[-1] > threshold] = 0.0
     return mask
 
 
 ######################################################
-############     Espectro de Potencia     ############
+################     Estatística     #################
 ######################################################
 
 def calculate_cl_namaster(cleaned_map1, cleaned_map2=None, mask=None, lmax=512):
@@ -277,7 +277,7 @@ def fastica_clean(observed_cube, n_modes=4, mask=None, fg_cube=False):
     X_unmasked = observed_cube[:, mask_bool].T
 
     # 2. Treina o FastICA apenas nos pixels válidos
-    ica = FastICA(n_modes=n_modes, random_state=42, max_iter=1000)
+    ica = FastICA(n_components=n_modes, random_state=42, max_iter=1000)
     ica.fit(X_unmasked)
     A_est = ica.mixing_  # Formato: (n_canais, n_modes)
 
