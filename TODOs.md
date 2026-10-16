@@ -38,15 +38,30 @@ Teses - alessandro; eduardo [x]
 
 - Função de transferência (variando muito de realização para realização)
     - Checar com mais realizações
-    - Comparar com a função de transferência do PCA [x]
+    - Comparar com a função de transferência do PCA
     - Deixar mais eficiente para a RAM
 
-- Diferença relativa entre os mapas recuperados + FT
+- Diferença relativa entre os mapas recuperados + FT [x]
 
-- Região do céu (mascara) do MeerKat
+- Região do céu (mascara) do MeerKat [x]
 
-- Novas contaminações (quais contaminações são mais importantes para o MeerKat)
+- Novas contaminações (quais contaminações são mais importantes para o MeerKat) 
 
-- Feixe do MeerKat
+- Feixe do MeerKat 
 
-- (Checar nivel de ruido do MeerKat)
+- (Checar nivel de ruido do MeerKat) 
+
+25/08 - 
+
+Investigar a questão da pequena area observada do meerkat (falar com o bruno)
+    - regioes em vermelho do meerklass é sobre o futuro do meerkat? (faz sentido um estudo ali?)
+
+Procurar sobre outros telescopios de areas do ceu observada maior
+    - procurar na literatura simulacoes do SKA
+
+barra de erro
+
+29/09 -
+
+- Usar métricas mais justas (erro percentual) ao invés de RMSE;
+- Adicionar mais contaminantes (sincrotron, free-free, dust, AME, point sources) (checar);
