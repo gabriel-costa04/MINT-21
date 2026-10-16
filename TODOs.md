@@ -65,3 +65,13 @@ barra de erro
 
 - Usar métricas mais justas (erro percentual) ao invés de RMSE;
 - Adicionar mais contaminantes (sincrotron, free-free, dust, AME, point sources) (checar);
+
+
+16/10 - 
+
+Primeiro: Deixar toda a pipeline funcionando certinho como a do BINGO está quase.
+
+Segundo: Adicionar coisas a mais a análise, como:
+- Adicionar mais diferença percentual dos MF;
+- Adicionar coeficiente de correlação de Pearson;
+- Adicionar Feixe dependente de frequência;
