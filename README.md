@@ -1,4 +1,4 @@
-**GLASS — Simulações de 21cm e Análise Estatística**
+**MINT-21 — Minkowski & Inference Toolkit for 21-cm**
 
 Repositório contendo notebooks e utilitários usados no projeto de doutorado para gerar e analisar mapas de 21 cm (HI). O fluxo principal inclui: gerar campos lognormais de matéria a partir de uma cosmologia, mapear para temperatura de brilho do HI, aplicar foregrounds (ex.: emissão síncrotron galáctica), recuperar o sinal de HI via PCA e comparar estatísticas gaussianas e não-gaussianas (ex.: funcionais de Minkowski).
 
