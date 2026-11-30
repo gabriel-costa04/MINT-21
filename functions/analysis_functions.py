@@ -718,7 +718,7 @@ def plot_minkowski_and_cl(
 
     axes[2].set_xlabel(r"Threshold, $\nu$")
 
-    axes[3].set_xlim(0, 750)
+    axes[3].set_xlim(20, lmax)
     axes[3].set_xlabel(r"Multipole, $\ell$")
     axes[3].set_yscale('log')
 
@@ -739,3 +739,612 @@ def plot_minkowski_and_cl(
 
 
 
+######################################################
+############     Multilinear PCA (mPCA)   ############
+######################################################
+
+
+def _top_eigenvectors(C, rank):
+    """Retorna os autovetores associados aos maiores autovalores."""
+    C = 0.5 * (C + C.T)
+    eigenvalues, eigenvectors = np.linalg.eigh(C)
+
+    indices = np.argsort(eigenvalues)[::-1][:rank]
+    return eigenvectors[:, indices]
+
+
+def _projector_distance(U1, U2):
+    """Distância entre dois subespaços."""
+    return np.linalg.norm(
+        U1 @ U1.T - U2 @ U2.T, ord="fro"
+    )
+
+
+def mpca_clean(
+    observed_cube,
+    n_modes_freq=4,
+    n_modes_pix=4,
+    mask=None,
+    factor=4,
+    ordering="RING",
+    max_iter=30,
+    tol=1e-5,
+    fg_cube=False,
+):
+    """
+    Limpeza de foregrounds utilizando Multilinear PCA (MPCA)
+    baseada em patches HEALPix.
+
+    Parameters
+    ----------
+    observed_cube : ndarray
+        Cubo de mapas com shape (n_freq, n_pix).
+
+    n_modes_freq : int
+        Número de componentes espectrais.
+
+    n_modes_pix : int
+        Número de componentes espaciais por patch.
+
+    mask : ndarray, optional
+        Máscara booleana ou binária (n_pix,).
+        True ou 1 = região válida.
+
+    factor : int
+        Razão entre o nside original e o nside dos pixels-pais.
+        Deve ser uma potência de 2.
+
+    ordering : str
+        Ordenação original do cubo: "RING" ou "NESTED".
+
+    max_iter : int
+        Número máximo de iterações do MPCA.
+
+    tol : float
+        Tolerância de convergência das projeções.
+
+    fg_cube : bool
+        Se True, retorna também o foreground reconstruído.
+
+    Returns
+    -------
+    cleaned_cube : ndarray
+        Cubo após a subtração dos foregrounds.
+
+    reconstructed_foreground : ndarray, optional
+        Foreground reconstruído pelo MPCA.
+    """
+
+    X = np.asarray(observed_cube, dtype=float)
+
+    if X.ndim != 2:
+        raise ValueError("observed_cube deve ter shape (n_freq, n_pix).")
+
+    n_freq, npix = X.shape
+    nside = hp.npix2nside(npix)
+
+    if factor < 1 or factor & (factor - 1):
+        raise ValueError("factor deve ser uma potência de 2.")
+
+    if nside % factor != 0:
+        raise ValueError("factor deve dividir nside.")
+
+    if ordering not in ("RING", "NESTED"):
+        raise ValueError("ordering deve ser RING ou NESTED.")
+
+    if mask is None:
+        mask = np.ones(npix, dtype=bool)
+    else:
+        mask = np.asarray(mask, dtype=bool)
+
+    if mask.shape != (npix,):
+        raise ValueError("A máscara deve possuir shape (n_pix,).")
+
+    if not np.all(np.isfinite(X[:, mask])):
+        raise ValueError("Existem valores não finitos na região válida.")
+
+    if not np.any(mask):
+        raise ValueError("A máscara não contém pixels válidos.")
+
+    if n_modes_freq > n_freq:
+        raise ValueError("n_modes_freq não pode exceder n_freq.")
+
+    patch_size = factor**2
+    nside_parent = nside // factor
+    n_patches = hp.nside2npix(nside_parent)
+
+    # --------------------------------------------------
+    # 1. Conversão para ordenação NESTED
+    # --------------------------------------------------
+
+    if ordering == "RING":
+        X = hp.reorder(X, r2n=True)
+        mask = hp.reorder(mask.astype(float), r2n=True).astype(bool)
+
+    # Cada pixel-pai agrupa factor² pixels-filhos.
+    X_patches = X.reshape(
+        n_freq, n_patches, patch_size
+    ).transpose(1, 0, 2)
+
+    mask_patches = mask.reshape(n_patches, patch_size)
+
+    # --------------------------------------------------
+    # 2. Centralização espectral
+    # --------------------------------------------------
+
+    channel_means = np.zeros(n_freq)
+
+    for nu in range(n_freq):
+        channel_means[nu] = np.mean(X[nu, mask])
+
+    X_centered = X_patches - channel_means[None, :, None]
+
+    # Somente patches completamente válidos participam
+    # do treinamento das projeções.
+    training_indices = np.flatnonzero(
+        np.all(mask_patches, axis=1)
+    )
+
+    if len(training_indices) == 0:
+        raise ValueError(
+            "Nenhum patch completamente válido. "
+            "Reduza factor ou verifique a máscara."
+        )
+
+    if len(training_indices) < max(n_modes_freq, n_modes_pix):
+        raise ValueError(
+            "Número insuficiente de patches para os ranks escolhidos."
+        )
+
+    training_data = X_centered[training_indices]
+
+    # --------------------------------------------------
+    # 3. Inicialização das projeções
+    # --------------------------------------------------
+
+    C_freq = np.zeros((n_freq, n_freq))
+    C_pix = np.zeros((patch_size, patch_size))
+
+    for Xi in training_data:
+        C_freq += Xi @ Xi.T
+        C_pix += Xi.T @ Xi
+
+    U_freq = _top_eigenvectors(C_freq, n_modes_freq)
+    U_pix = _top_eigenvectors(C_pix, n_modes_pix)
+
+    # --------------------------------------------------
+    # 4. Otimização multilinear por ALS
+    # --------------------------------------------------
+
+    for iteration in range(max_iter):
+
+        U_freq_old = U_freq.copy()
+        U_pix_old = U_pix.copy()
+
+        # Atualiza a projeção espectral
+        C_freq = np.zeros((n_freq, n_freq))
+
+        for Xi in training_data:
+            projected = Xi @ U_pix
+            C_freq += projected @ projected.T
+
+        U_freq = _top_eigenvectors(
+            C_freq, n_modes_freq
+        )
+
+        # Atualiza a projeção espacial
+        C_pix = np.zeros((patch_size, patch_size))
+
+        for Xi in training_data:
+            projected = Xi.T @ U_freq
+            C_pix += projected @ projected.T
+
+        U_pix = _top_eigenvectors(
+            C_pix, n_modes_pix
+        )
+
+        # Verifica convergência dos subespaços
+        error_freq = _projector_distance(
+            U_freq, U_freq_old
+        )
+
+        error_pix = _projector_distance(
+            U_pix, U_pix_old
+        )
+
+        error = max(error_freq, error_pix)
+
+        if error < tol:
+            break
+
+    # --------------------------------------------------
+    # 5. Reconstrução dos foregrounds
+    # --------------------------------------------------
+
+    reconstructed = np.full_like(X_patches, np.nan)
+
+    # Base da projeção multilinear:
+    # cada coluna representa um par de componentes.
+    design_full = np.einsum(
+        "fa,pb->fpab", U_freq, U_pix
+    ).reshape(n_freq * patch_size, -1)
+
+    for i in range(n_patches):
+
+        valid_pixels = mask_patches[i]
+
+        if not np.any(valid_pixels):
+            continue
+
+        Xi = X_centered[i]
+
+        if np.all(valid_pixels):
+
+            # Projeção direta para patches completos
+            G = U_freq.T @ Xi @ U_pix
+
+        else:
+
+            # Ajuste por mínimos quadrados para patches
+            # parcialmente mascarados.
+            valid_elements = np.broadcast_to(
+                valid_pixels[None, :],
+                (n_freq, patch_size)
+            ).ravel()
+
+            A = design_full[valid_elements]
+            b = Xi.ravel()[valid_elements]
+
+            expected_rank = n_modes_freq * n_modes_pix
+
+            if (
+                A.shape[0] >= expected_rank
+                and np.linalg.matrix_rank(A) == expected_rank
+            ):
+                g, *_ = np.linalg.lstsq(A, b, rcond=None)
+
+                G = g.reshape(
+                    n_modes_freq, n_modes_pix
+                )
+
+            else:
+                # Fallback espectral para patches com
+                # informação insuficiente para o ajuste.
+                G = None
+
+        if G is not None:
+            fg_centered = U_freq @ G @ U_pix.T
+
+        else:
+            fg_centered = U_freq @ (
+                U_freq.T @ Xi
+            )
+
+        reconstructed[i] = (
+            fg_centered + channel_means[:, None]
+        )
+
+    # --------------------------------------------------
+    # 6. Subtração e aplicação da máscara
+    # --------------------------------------------------
+
+    reconstructed = reconstructed.transpose(
+        1, 0, 2
+    ).reshape(n_freq, npix)
+
+    cleaned = X - reconstructed
+
+    cleaned[:, ~mask] = np.nan
+    reconstructed[:, ~mask] = np.nan
+
+    # Retorna à ordenação original
+    if ordering == "RING":
+        cleaned = hp.reorder(cleaned, n2r=True)
+        reconstructed = hp.reorder(
+            reconstructed, n2r=True
+        )
+
+    if fg_cube:
+        return cleaned, reconstructed
+
+    return cleaned
+
+######################################################
+############         Feixe + Ruido        ############
+######################################################
+
+
+def generate_thermal_noise_healpix(
+    nside,
+    frequencies_mhz,
+    D=13.5,
+    delta_nu_mhz=1.0,
+    t_obs_hours=20000,
+    T_instr=25.0,
+    N_dishes=197,
+    f_sky=1.0,
+    seed=None,
+    return_sigma=False
+):
+    """
+    Generate independent Gaussian thermal noise maps
+    for multiple frequency channels using the prescription
+    from Gkogkou et al. (2026).
+
+    Parameters
+    ----------
+    nside : int
+        HEALPix resolution parameter.
+
+    frequencies_mhz : array-like
+        Central frequency of each channel [MHz].
+
+    D : float
+        Dish diameter [m].
+
+    delta_nu_mhz : float or array-like
+        Frequency channel width [MHz].
+
+    t_obs_hours : float
+        Total observation time [hours].
+
+    T_instr : float
+        Instrumental temperature [K].
+
+    N_dishes : int
+        Number of dishes.
+
+    f_sky : float
+        Observed sky fraction.
+
+    seed : int or None
+        Random number generator seed.
+
+    return_sigma : bool
+        If True, also return the noise RMS per channel.
+
+    Returns
+    -------
+    noise_maps : ndarray
+        Noise maps with shape (N_channels, N_pixels) [K].
+
+    sigma_N : ndarray, optional
+        Noise RMS for each channel [K].
+    """
+
+    # Frequencies
+    frequencies_mhz = np.asarray(frequencies_mhz, dtype=float)
+
+    if frequencies_mhz.ndim != 1 or np.any(frequencies_mhz <= 0):
+        raise ValueError("Frequencies must be a positive 1D array.")
+
+    n_channels = len(frequencies_mhz)
+    n_pixels = hp.nside2npix(nside)
+
+    # Channel bandwidth
+    delta_nu_mhz = np.broadcast_to(
+        np.asarray(delta_nu_mhz, dtype=float),
+        (n_channels,)
+    )
+
+    # Convert units
+    nu_hz = frequencies_mhz * 1e6
+    delta_nu_hz = delta_nu_mhz * 1e6
+    t_obs_seconds = t_obs_hours * 3600
+
+    # System temperature [K]
+    T_sys = T_instr + 66.0 * (300.0 / frequencies_mhz)**2.55
+
+    # Telescope beam FWHM [rad]
+    theta_fwhm = (299792458.0 / (nu_hz * D))
+
+    # Gaussian beam solid angle [sr]
+    omega_beam = 1.133 * theta_fwhm**2
+
+    # Thermal noise RMS [K]
+    sigma_N = T_sys * np.sqrt(
+        (4.0 * np.pi * f_sky) /
+        (
+            delta_nu_hz
+            * t_obs_seconds
+            * N_dishes
+            * omega_beam
+        )
+    )
+
+    # Generate independent Gaussian noise maps
+    rng = np.random.default_rng(seed)
+
+    noise_maps = rng.normal(
+        loc=0.0,
+        scale=sigma_N[:, None],
+        size=(n_channels, n_pixels)
+    )
+
+    if return_sigma:
+        return noise_maps, sigma_N
+
+    return noise_maps
+
+
+
+def apply_frequency_dependent_beam(
+    observed_cube,
+    frequencies_mhz,
+    D=13.5,
+    pol=False,
+    verbose=False
+):
+    """
+    Apply a frequency-dependent Gaussian beam to a HEALPix cube.
+
+    Parameters
+    ----------
+    observed_cube : ndarray
+        Input cube with shape (N_channels, N_pixels) [K].
+
+    frequencies_mhz : array-like
+        Central frequency of each channel [MHz].
+
+    D : float
+        Dish diameter [m].
+
+    pol : bool
+        Whether the input maps are polarization maps.
+
+    verbose : bool
+        Print the FWHM for each channel.
+
+    Returns
+    -------
+    smoothed_cube : ndarray
+        Beam-smoothed cube with the same shape as observed_cube.
+
+    fwhm_rad : ndarray
+        Beam FWHM for each channel [rad].
+    """
+
+    observed_cube = np.asarray(observed_cube)
+    frequencies_mhz = np.asarray(frequencies_mhz, dtype=float)
+
+    if observed_cube.ndim != 2:
+        raise ValueError("observed_cube must have shape (N_channels, N_pixels).")
+
+    n_channels, n_pixels = observed_cube.shape
+
+    if len(frequencies_mhz) != n_channels:
+        raise ValueError("Number of frequencies must match the number of channels.")
+
+    # Check HEALPix resolution
+    nside = hp.npix2nside(n_pixels)
+
+    # Frequency in Hz
+    nu_hz = frequencies_mhz * 1e6
+
+    # Speed of light [m/s]
+    c = 299792458.0
+
+    # Frequency-dependent beam FWHM [rad]
+    fwhm_rad = c / (nu_hz * D)
+
+    # Apply Gaussian smoothing channel by channel
+    smoothed_cube = np.empty_like(observed_cube, dtype=float)
+
+    for i in range(n_channels):
+
+        if verbose:
+            print(
+                f"Channel {i+1}/{n_channels}: "
+                f"nu = {frequencies_mhz[i]:.2f} MHz, "
+                f"FWHM = {np.degrees(fwhm_rad[i]) * 60:.2f} arcmin"
+            )
+
+        smoothed_cube[i] = hp.smoothing(
+            observed_cube[i],
+            fwhm=fwhm_rad[i],
+            pol=pol,
+            verbose=False
+        )
+
+    return smoothed_cube, fwhm_rad
+
+
+def equalize_angular_resolution(
+    cube,
+    fwhm_channels,
+    target_fwhm=None,
+    extra_fwhm=1.05,
+    verbose=False
+):
+    """
+    Equalize the angular resolution of a multi-frequency HEALPix cube.
+
+    Parameters
+    ----------
+    cube : ndarray
+        Input cube with shape (N_channels, N_pixels).
+
+    fwhm_channels : array-like
+        Original beam FWHM for each channel [rad].
+
+    target_fwhm : float or None
+        Desired final FWHM [rad].
+        If None, it is calculated as extra_fwhm * max(fwhm_channels).
+
+    extra_fwhm : float
+        Factor applied to the largest original FWHM.
+        Used only if target_fwhm is None.
+
+    verbose : bool
+        Print smoothing information.
+
+    Returns
+    -------
+    equalized_cube : ndarray
+        Cube with equalized angular resolution.
+
+    target_fwhm : float
+        Final common FWHM [rad].
+
+    smoothing_fwhm : ndarray
+        Additional smoothing FWHM applied to each channel [rad].
+    """
+
+    cube = np.asarray(cube, dtype=float)
+    fwhm_channels = np.asarray(fwhm_channels, dtype=float)
+
+    if cube.ndim != 2:
+        raise ValueError("cube must have shape (N_channels, N_pixels).")
+
+    n_channels, n_pixels = cube.shape
+
+    if len(fwhm_channels) != n_channels:
+        raise ValueError("fwhm_channels must match the number of channels.")
+
+    if np.any(fwhm_channels <= 0):
+        raise ValueError("All FWHM values must be positive.")
+
+    # Determine target resolution
+    if target_fwhm is None:
+        target_fwhm = extra_fwhm * np.max(fwhm_channels)
+
+    if target_fwhm < np.max(fwhm_channels):
+        raise ValueError(
+            "target_fwhm must be greater than or equal to "
+            "the largest original FWHM."
+        )
+
+    # Additional Gaussian smoothing required for each channel
+    smoothing_fwhm = np.sqrt(
+        target_fwhm**2 - fwhm_channels**2
+    )
+
+    equalized_cube = np.empty_like(cube)
+
+    for i in range(n_channels):
+
+        if smoothing_fwhm[i] == 0:
+            equalized_cube[i] = cube[i]
+
+        else:
+            equalized_cube[i] = hp.smoothing(
+                cube[i],
+                fwhm=smoothing_fwhm[i],
+                pol=False,
+                verbose=False
+            )
+
+        if verbose:
+            print(
+                f"Channel {i+1}/{n_channels}: "
+                f"original = {np.degrees(fwhm_channels[i])*60:.2f} arcmin | "
+                f"additional = {np.degrees(smoothing_fwhm[i])*60:.2f} arcmin"
+            )
+
+    if verbose:
+        print(
+            f"\nTarget FWHM: "
+            f"{np.degrees(target_fwhm)*60:.2f} arcmin"
+        )
+
+    return equalized_cube, target_fwhm, smoothing_fwhm
